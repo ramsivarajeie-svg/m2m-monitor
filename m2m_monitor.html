@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M2M Monitor Dashboard</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+
+    <style>
+        :root { --primary: #10b981; --bg: #0f172a; --card: #1e293b; --text: #f8fafc; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .container { background: var(--card); padding: 30px; border-radius: 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); width: 100%; max-width: 450px; text-align: center; }
+        .hidden { display: none; }
+        h2 { color: var(--primary); margin-top: 0; }
+        input { width: 100%; padding: 12px; margin: 10px 0; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; box-sizing: border-box; }
+        button { width: 100%; padding: 12px; background: var(--primary); border: none; border-radius: 8px; color: white; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        
+        /* Dashboard Styling */
+        .data-box { background: #0f172a; padding: 20px; border-radius: 12px; border: 1px solid var(--primary); margin: 15px 0; }
+        #live-value { font-size: 3.5rem; font-weight: bold; color: var(--primary); margin: 0; }
+        .label { font-size: 0.8rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+        #topic-display { color: #38bdf8; font-weight: bold; font-family: monospace; }
+        #status-indicator { font-size: 0.75rem; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen" class="container">
+        <h2>Viewer Login</h2>
+        <p style="color: #94a3b8; font-size: 0.9em;">Access Secure M2M Data Feed</p>
+        <input type="email" id="login-email" placeholder="Email Address">
+        <input type="password" id="login-pass" placeholder="Password">
+        <button onclick="handleLogin()">Sign In</button>
+    </div>
+
+    <div id="dashboard-screen" class="container hidden">
+        <h2>Live Monitor</h2>
+        
+        <div class="data-box">
+            <p class="label">Current Value</p>
+            <p id="live-value">--</p>
+            <p class="label">Incoming From: <span id="topic-display">Waiting...</span></p>
+        </div>
+
+        <div id="status-indicator">
+            MQTT Status: <span id="mqtt-status" style="color: #ef4444;">Disconnected</span>
+        </div>
+        
+        <button style="background: #334155; margin-top: 20px;" onclick="logout()">Secure Logout</button>
+    </div>
+
+    <script>
+        // --- 1. FIREBASE CONFIG (MATCH DASHBOARD A) ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyDxGu4Bo2iCDkEOk9syG1eqbJ5PRMWpcsI",
+            authDomain: "fir-6d132.firebaseapp.com",
+            databaseURL: "https://fir-6d132-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "fir-6d132",
+            storageBucket: "fir-6d132.firebasestorage.app",
+            messagingSenderId: "230623721677",
+            appId: "1:230623721677:web:52d4e607d2bd85597a9184",
+            measurementId: "G-GN15PPMQRP"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+
+        // --- 2. AUTH LOGIC ---
+        function handleLogin() {
+            const email = document.getElementById('login-email').value;
+            const pass = document.getElementById('login-pass').value;
+
+            auth.signInWithEmailAndPassword(email, pass)
+                .then(() => {
+                    document.getElementById('login-screen').classList.add('hidden');
+                    document.getElementById('dashboard-screen').classList.remove('hidden');
+                    initMQTT();
+                })
+                .catch(err => alert("Login Failed: " + err.message));
+        }
+
+        function logout() {
+            auth.signOut().then(() => {
+                if(client) client.disconnect();
+                location.reload(); 
+            });
+        }
+
+        // --- 3. MQTT SUBSCRIBER LOGIC ---
+        let client;
+        function initMQTT() {
+            const clientId = "viewer_" + Math.random().toString(16).substr(2, 5);
+            client = new Paho.MQTT.Client("broker.hivemq.com", 8884, clientId);
+            
+            // Set Callback Handlers
+            client.onMessageArrived = onMessageArrived;
+            client.onConnectionLost = (e) => { 
+                document.getElementById('mqtt-status').innerText = "Disconnected ❌";
+                document.getElementById('mqtt-status').style.color = "#ef4444";
+            };
+
+            client.connect({
+                useSSL: true,
+                onSuccess: () => { 
+                    document.getElementById('mqtt-status').innerText = "Listening Live ✅";
+                    document.getElementById('mqtt-status').style.color = "#10b981";
+                    
+                    // SUBSCRIBE TO THE TOPIC
+                    // Use # to listen to all sub-topics (home, office, etc.)
+                    client.subscribe("m2m/workshop/#");
+                }
+            });
+        }
+
+        // 4. DISPLAY THE DATA
+        function onMessageArrived(message) {
+            console.log("Data Received: " + message.payloadString);
+            
+            // Update UI
+            document.getElementById('live-value').innerText = message.payloadString;
+            document.getElementById('topic-display').innerText = message.destinationName;
+            
+            // Visual feedback - flash the color when data changes
+            const valBox = document.getElementById('live-value');
+            valBox.style.color = "#38bdf8";
+            setTimeout(() => { valBox.style.color = "#10b981"; }, 300);
+        }
+    </script>
+</body>
+</html>
